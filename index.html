@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CPU vs NPU 행렬곱 시뮬레이터</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --bg2: #f0f4ff;
+    --bg3: #dde4f5;
+    --text: #0d0d1a;
+    --text2: #3a3a55;
+    --text3: #7a7a99;
+    --border: rgba(80,80,180,0.15);
+    --border2: rgba(80,80,180,0.3);
+    --radius: 10px;
+    --radius-lg: 14px;
+    --cpu: #1a6ef5;
+    --cpu-light: #ddeaff;
+    --cpu-mid: #7fb3ff;
+    --cpu-dark: #002080;
+    --cpu-text: #0044cc;
+    --npu: #e05a00;
+    --npu-light: #fff0e0;
+    --npu-mid: #ffb870;
+    --npu-dark: #6b2500;
+    --npu-text: #c44d00;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f0f1a;
+      --bg2: #1a1a2e;
+      --bg3: #242438;
+      --text: #eeeeff;
+      --text2: #aaaacc;
+      --text3: #6666aa;
+      --border: rgba(120,120,255,0.15);
+      --border2: rgba(120,120,255,0.3);
+      --cpu-light: #0a1a40;
+      --cpu-mid: #1a3a80;
+      --cpu-dark: #aaccff;
+      --cpu-text: #6699ff;
+      --npu-light: #2a1500;
+      --npu-mid: #6b3000;
+      --npu-dark: #ffcc99;
+      --npu-text: #ffaa55;
+    }
+  }
+
+  body {
+    font-family: 'Courier New', 'Menlo', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+
+  .container {
+    max-width: 740px;
+    margin: 0 auto;
+  }
+
+  header {
+    margin-bottom: 2rem;
+    border-bottom: 0.5px solid var(--border2);
+    padding-bottom: 1rem;
+  }
+
+  header h1 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  header p {
+    font-size: 12px;
+    color: var(--text3);
+    letter-spacing: 0.03em;
+  }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  button.run-btn {
+    font-family: inherit;
+    font-size: 12px;
+    padding: 8px 20px;
+    background: var(--text);
+    color: var(--bg);
+    border: none;
+    border-radius: var(--radius);
+    cursor: pointer;
+    letter-spacing: 0.04em;
+    font-weight: 600;
+  }
+  button.run-btn:hover { opacity: 0.8; }
+  button.run-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  button.reset-btn {
+    font-family: inherit;
+    font-size: 12px;
+    padding: 8px 16px;
+    background: transparent;
+    border: 0.5px solid var(--border2);
+    border-radius: var(--radius);
+    cursor: pointer;
+    color: var(--text);
+  }
+  button.reset-btn:hover { background: var(--bg2); }
+
+  .speed-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    color: var(--text2);
+  }
+  input[type=range] { width: 80px; accent-color: var(--text); }
+
+  /* Stats */
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 1.25rem;
+  }
+  .stat-card {
+    background: var(--bg2);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+  }
+  .stat-card .s-label {
+    font-size: 10px;
+    color: var(--text3);
+    margin-bottom: 3px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .stat-card .s-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .stat-card .s-unit {
+    font-size: 11px;
+    color: var(--text2);
+    margin-left: 4px;
+  }
+
+  /* Panels */
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 1rem;
+  }
+
+  .panel {
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem;
+    position: relative;
+    background: var(--bg);
+  }
+
+  .chip-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 10px;
+    letter-spacing: 0.02em;
+  }
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot-cpu { background: var(--cpu); }
+  .dot-npu { background: var(--npu); }
+
+  .op-badge {
+    font-size: 9px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-weight: 600;
+    position: absolute;
+    top: 10px; right: 10px;
+    letter-spacing: 0.03em;
+  }
+  .op-badge-cpu { background: var(--cpu-light); color: var(--cpu-text); }
+  .op-badge-npu { background: var(--npu-light); color: var(--npu-text); }
+
+  .mats-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .mat-label {
+    font-size: 9px;
+    color: var(--text3);
+    margin-bottom: 4px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .matrix-grid {
+    display: inline-grid;
+    grid-template-columns: repeat(3, 34px);
+    gap: 3px;
+  }
+
+  .cell {
+    width: 34px; height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    border: 0.5px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg2);
+    color: var(--text);
+    transition: background 0.13s, color 0.13s, border-color 0.13s, transform 0.1s;
+  }
+  .cell.active-cpu {
+    background: var(--cpu-mid);
+    border-color: var(--cpu);
+    color: var(--cpu-dark);
+  }
+  .cell.active-npu {
+    background: var(--npu-mid);
+    border-color: var(--npu);
+    color: var(--npu-dark);
+  }
+  .cell.done-cpu {
+    background: var(--cpu-light);
+    border-color: var(--cpu);
+    color: var(--cpu-text);
+  }
+  .cell.done-npu {
+    background: var(--npu-light);
+    border-color: var(--npu);
+    color: var(--npu-text);
+  }
+  @keyframes pop {
+    0%   { transform: scale(1); }
+    50%  { transform: scale(1.15); }
+    100% { transform: scale(1); }
+  }
+  .cell.computing { animation: pop 0.25s ease; }
+
+  .result-section {
+    border-top: 0.5px solid var(--border);
+    padding-top: 10px;
+    margin-top: 10px;
+  }
+
+  .progress-wrap { margin-top: 10px; }
+  .progress-label {
+    font-size: 9px;
+    color: var(--text3);
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+    letter-spacing: 0.04em;
+  }
+  .progress-bar-bg {
+    height: 3px;
+    background: var(--bg3);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.1s;
+  }
+  .fill-cpu { background: var(--cpu); }
+  .fill-npu { background: var(--npu); }
+
+  /* PE Array */
+  .pe-section {
+    margin-bottom: 14px;
+  }
+  .pe-section-label {
+    font-size: 10px;
+    color: var(--text3);
+    margin-bottom: 6px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .systolic-row {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .pe-unit {
+    width: 28px; height: 28px;
+    border: 0.5px solid var(--border);
+    border-radius: 3px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 8px;
+    color: var(--text3);
+    background: var(--bg2);
+    transition: background 0.1s, border-color 0.1s, color 0.1s;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .pe-unit.pe-active {
+    background: var(--npu-mid);
+    border-color: var(--npu);
+    color: var(--npu-dark);
+  }
+
+  /* Log */
+  .log-section { margin-bottom: 14px; }
+  .log-label {
+    font-size: 10px;
+    color: var(--text3);
+    margin-bottom: 4px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .log {
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 10px;
+    color: var(--text2);
+    height: 90px;
+    overflow-y: auto;
+    padding: 8px 10px;
+    background: var(--bg2);
+  }
+  .log-entry {
+    padding: 1px 0;
+    display: flex;
+    gap: 8px;
+    line-height: 1.5;
+  }
+  .tick { color: var(--text3); min-width: 30px; }
+  .log-cpu-txt { color: var(--cpu-text); }
+  .log-npu-txt { color: var(--npu-text); }
+
+  /* Explain */
+  .explain {
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 11px;
+    color: var(--text2);
+    line-height: 1.7;
+    background: var(--bg2);
+  }
+  .explain strong { color: var(--text); font-weight: 700; }
+
+  /* Comparison table */
+  .compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    margin-top: 1.25rem;
+  }
+  .compare-table th {
+    background: var(--bg3);
+    padding: 7px 10px;
+    text-align: left;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    border: 0.5px solid var(--border);
+    font-size: 10px;
+    text-transform: uppercase;
+  }
+  .compare-table td {
+    padding: 7px 10px;
+    border: 0.5px solid var(--border);
+    color: var(--text2);
+    vertical-align: top;
+  }
+  .compare-table tr:hover td { background: var(--bg2); }
+  .tag-cpu {
+    display: inline-block;
+    background: var(--cpu-light);
+    color: var(--cpu-text);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 9px;
+    font-weight: 700;
+    margin-right: 4px;
+  }
+  .tag-npu {
+    display: inline-block;
+    background: var(--npu-light);
+    color: var(--npu-text);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 9px;
+    font-weight: 700;
+    margin-right: 4px;
+  }
+
+  @media (max-width: 520px) {
+    .panels { grid-template-columns: 1fr; }
+    .stats  { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>CPU vs NPU — 3×3 행렬곱 시뮬레이터</h1>
+    <p>순차 처리 vs 시스톨릭 어레이 병렬 처리 비교</p>
+  </header>
+
+  <div class="controls">
+    <button class="run-btn" id="runBtn" onclick="startSim()">▶ 시뮬레이션 실행</button>
+    <button class="reset-btn" onclick="resetSim()">↺ 초기화</button>
+    <div class="speed-wrap">
+      속도
+      <input type="range" id="speedSlider" min="1" max="5" value="3" step="1">
+      <span id="speedLabel">보통</span>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card">
+      <div class="s-label">CPU 연산 완료</div>
+      <div><span class="s-value" id="cpuOps">0</span><span class="s-unit">/ 9 ops</span></div>
+    </div>
+    <div class="stat-card">
+      <div class="s-label">NPU 연산 완료</div>
+      <div><span class="s-value" id="npuOps">0</span><span class="s-unit">/ 9 ops</span></div>
+    </div>
+  </div>
+
+  <div class="panels">
+    <!-- CPU -->
+    <div class="panel">
+      <div class="chip-label"><span class="dot dot-cpu"></span>CPU</div>
+      <div class="op-badge op-badge-cpu" id="cpuOpBadge">순차 처리</div>
+      <div class="mats-row">
+        <div>
+          <div class="mat-label">행렬 A</div>
+          <div class="matrix-grid" id="cpu-matA"></div>
+        </div>
+        <div>
+          <div class="mat-label">행렬 B</div>
+          <div class="matrix-grid" id="cpu-matB"></div>
+        </div>
+      </div>
+      <div class="result-section">
+        <div class="mat-label">결과 C = A × B</div>
+        <div class="matrix-grid" id="cpu-matC"></div>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-label"><span>진행률</span><span id="cpuPct">0%</span></div>
+        <div class="progress-bar-bg"><div class="progress-bar-fill fill-cpu" id="cpuBar"></div></div>
+      </div>
+    </div>
+
+    <!-- NPU -->
+    <div class="panel">
+      <div class="chip-label"><span class="dot dot-npu"></span>NPU</div>
+      <div class="op-badge op-badge-npu" id="npuOpBadge">병렬 시스톨릭</div>
+      <div class="mats-row">
+        <div>
+          <div class="mat-label">행렬 A</div>
+          <div class="matrix-grid" id="npu-matA"></div>
+        </div>
+        <div>
+          <div class="mat-label">행렬 B</div>
+          <div class="matrix-grid" id="npu-matB"></div>
+        </div>
+      </div>
+      <div class="result-section">
+        <div class="mat-label">결과 C = A × B</div>
+        <div class="matrix-grid" id="npu-matC"></div>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-label"><span>진행률</span><span id="npuPct">0%</span></div>
+        <div class="progress-bar-bg"><div class="progress-bar-fill fill-npu" id="npuBar"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PE Array -->
+  <div class="pe-section">
+    <div class="pe-section-label">NPU 시스톨릭 어레이 — PE (Processing Element) 유닛</div>
+    <div class="systolic-row" id="peArray"></div>
+  </div>
+
+  <!-- Log -->
+  <div class="log-section">
+    <div class="log-label">처리 로그</div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <!-- Explain -->
+  <div class="explain">
+    <strong>CPU</strong>는 범용 코어 1개가 C[i][j] = Σ A[i][k]×B[k][j] 를 9번 직렬 수행합니다.
+    분기 예측·캐시 미스 오버헤드가 있으며, 연산 수가 늘수록 지연이 선형 증가합니다.<br><br>
+    <strong>NPU</strong>는 시스톨릭 어레이 구조로 PE들이 데이터를 사선 방향으로 흘리며 동시에 곱셈-누산(MAC)을 수행합니다.
+    3×3의 경우 5웨이브 만에 완료되어 대규모 행렬일수록 CPU 대비 처리량 우위가 극적으로 커집니다.
+  </div>
+
+  <!-- Comparison table -->
+  <table class="compare-table">
+    <thead>
+      <tr>
+        <th>항목</th>
+        <th><span class="tag-cpu">CPU</span></th>
+        <th><span class="tag-npu">NPU</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>처리 방식</td>
+        <td>순차 직렬 (1 op/cycle)</td>
+        <td>병렬 시스톨릭 (N ops/cycle)</td>
+      </tr>
+      <tr>
+        <td>3×3 스텝 수</td>
+        <td>9 스텝</td>
+        <td>5 웨이브</td>
+      </tr>
+      <tr>
+        <td>N×N 복잡도</td>
+        <td>O(N³) 직렬</td>
+        <td>O(2N-1) 웨이브</td>
+      </tr>
+      <tr>
+        <td>강점</td>
+        <td>범용성, 분기·조건문</td>
+        <td>대규모 행렬, 추론·학습</td>
+      </tr>
+      <tr>
+        <td>주요 사용처</td>
+        <td>OS, 일반 연산</td>
+        <td>AI 추론, 이미지·LLM</td>
+      </tr>
+    </tbody>
+  </table>
+
+</div>
+
+<script>
+const A = [[1,2,3],[4,5,6],[7,8,9]];
+const B = [[9,8,7],[6,5,4],[3,2,1]];
+const result = [[30,24,18],[84,69,54],[138,114,90]];
+const aIdx = [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2],[2,0],[2,1],[2,2]];
+const speedLabels = ['매우 느림','느림','보통','빠름','매우 빠름'];
+const speedMs = [1200,700,380,180,70];
+
+let running = false;
+let timers = [];
+
+document.getElementById('speedSlider').oninput = function(){
+  document.getElementById('speedLabel').textContent = speedLabels[this.value-1];
+};
+
+function makeCell(val, id, prefix) {
+  const d = document.createElement('div');
+  d.className = 'cell';
+  d.id = prefix+'-cell-'+id;
+  d.textContent = val;
+  return d;
+}
+
+function initMatrices() {
+  ['cpu','npu'].forEach(p => {
+    const ga = document.getElementById(p+'-matA');
+    const gb = document.getElementById(p+'-matB');
+    const gc = document.getElementById(p+'-matC');
+    ga.innerHTML = gb.innerHTML = gc.innerHTML = '';
+    aIdx.forEach(([i,j]) => {
+      ga.appendChild(makeCell(A[i][j], i*3+j, p+'-a'));
+      gb.appendChild(makeCell(B[i][j], i*3+j, p+'-b'));
+      gc.appendChild(makeCell('·', i*3+j, p+'-c'));
+    });
+  });
+  const pe = document.getElementById('peArray');
+  pe.innerHTML = '';
+  for(let i=0;i<9;i++){
+    const d=document.createElement('div');
+    d.className='pe-unit'; d.id='pe-'+i;
+    d.textContent='PE'+(i+1);
+    pe.appendChild(d);
+  }
+}
+
+function addLog(msg, cls) {
+  const container = document.getElementById('log');
+  const e = document.createElement('div');
+  e.className='log-entry';
+  const t = new Date();
+  const ts = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}`;
+  e.innerHTML = `<span class="tick">${ts}</span><span class="${cls}">${msg}</span>`;
+  container.appendChild(e);
+  container.scrollTop = container.scrollHeight;
+}
+
+function clearTimers(){ timers.forEach(clearTimeout); timers=[]; }
+
+function setProgress(p, opsId, barId, pctId){
+  document.getElementById(barId).style.width = (p/9*100)+'%';
+  document.getElementById(pctId).textContent = Math.round(p/9*100)+'%';
+  document.getElementById(opsId).textContent = p;
+}
+
+function resetSim(){
+  clearTimers();
+  running = false;
+  document.getElementById('runBtn').disabled = false;
+  ['cpuOps','npuOps'].forEach(id => document.getElementById(id).textContent='0');
+  ['cpuBar','npuBar'].forEach(id => document.getElementById(id).style.width='0%');
+  ['cpuPct','npuPct'].forEach(id => document.getElementById(id).textContent='0%');
+  document.getElementById('log').innerHTML='';
+  document.getElementById('cpuOpBadge').textContent='순차 처리';
+  document.getElementById('npuOpBadge').textContent='병렬 시스톨릭';
+  initMatrices();
+}
+
+function startSim(){
+  if(running) return;
+  running = true;
+  document.getElementById('runBtn').disabled = true;
+  initMatrices();
+  document.getElementById('log').innerHTML='';
+  const sp = speedMs[document.getElementById('speedSlider').value-1];
+
+  // CPU — sequential
+  addLog('CPU: 순차 처리 시작 (1 코어, 직렬)', 'log-cpu-txt');
+  aIdx.forEach(([i,j], idx) => {
+    timers.push(setTimeout(() => {
+      const cCell = document.getElementById('cpu-c-cell-'+(i*3+j));
+      cCell.className = 'cell active-cpu computing';
+      for(let k=0;k<3;k++){
+        const a=document.getElementById('cpu-a-cell-'+(i*3+k));
+        const b=document.getElementById('cpu-b-cell-'+(k*3+j));
+        if(a) a.className='cell active-cpu';
+        if(b) b.className='cell active-cpu';
+      }
+      addLog(`CPU: C[${i}][${j}] = ${result[i][j]} 계산`, 'log-cpu-txt');
+      setTimeout(()=>{
+        cCell.textContent = result[i][j];
+        cCell.className = 'cell done-cpu';
+        for(let k=0;k<3;k++){
+          const a=document.getElementById('cpu-a-cell-'+(i*3+k));
+          const b=document.getElementById('cpu-b-cell-'+(k*3+j));
+          if(a) a.className='cell';
+          if(b) b.className='cell';
+        }
+        setProgress(idx+1,'cpuOps','cpuBar','cpuPct');
+        if(idx===8){
+          addLog('CPU: 완료 — 9 스텝 직렬 종료', 'log-cpu-txt');
+          document.getElementById('cpuOpBadge').textContent='완료 ✓';
+        }
+      }, sp*0.7);
+    }, idx * sp));
+  });
+
+  // NPU — systolic diagonal waves
+  const waves = [[0],[1,3],[2,4,6],[5,7],[8]];
+  addLog('NPU: 시스톨릭 어레이 파이프라인 시작', 'log-npu-txt');
+  let npuDone = 0;
+  waves.forEach((wave, wi) => {
+    timers.push(setTimeout(() => {
+      wave.forEach(ci => {
+        const pe=document.getElementById('pe-'+ci);
+        if(pe) pe.className='pe-unit pe-active';
+        const [i,j]=aIdx[ci];
+        const nc=document.getElementById('npu-c-cell-'+(i*3+j));
+        if(nc) nc.className='cell active-npu computing';
+        for(let k=0;k<3;k++){
+          const a=document.getElementById('npu-a-cell-'+(i*3+k));
+          const b=document.getElementById('npu-b-cell-'+(k*3+j));
+          if(a) a.className='cell active-npu';
+          if(b) b.className='cell active-npu';
+        }
+      });
+      addLog(`NPU: Wave-${wi+1} — ${wave.length}개 PE 동시 실행`, 'log-npu-txt');
+      setTimeout(()=>{
+        wave.forEach(ci => {
+          const [i,j]=aIdx[ci];
+          const nc=document.getElementById('npu-c-cell-'+(i*3+j));
+          if(nc){ nc.textContent=result[i][j]; nc.className='cell done-npu'; }
+          for(let k=0;k<3;k++){
+            const a=document.getElementById('npu-a-cell-'+(i*3+k));
+            const b=document.getElementById('npu-b-cell-'+(k*3+j));
+            if(a) a.className='cell';
+            if(b) b.className='cell';
+          }
+          const pe=document.getElementById('pe-'+ci);
+          if(pe) pe.className='pe-unit';
+          npuDone++;
+          setProgress(npuDone,'npuOps','npuBar','npuPct');
+        });
+        if(wi===waves.length-1){
+          addLog(`NPU: 완료 — ${waves.length}웨이브로 종료 (CPU 대비 ${Math.round(9/waves.length*10)/10}× 효율)`, 'log-npu-txt');
+          document.getElementById('npuOpBadge').textContent='완료 ✓';
+        }
+      }, sp*0.65);
+    }, wi * sp * 1.1));
+  });
+}
+
+initMatrices();
+document.getElementById('speedLabel').textContent = speedLabels[2];
+</script>
+</body>
+</html>
